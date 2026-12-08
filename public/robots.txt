@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://tiya-bg-remover.pages.dev/sitemap.xml

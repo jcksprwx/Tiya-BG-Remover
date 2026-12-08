@@ -1,0 +1,5 @@
+# Cloudflare Pages configuration for Tiya BG Remover
+# Static SPA deployment - no Workers, D1, R2, or backend required.
+name = "tiya-bg-remover"
+compatibility_date = "2025-12-01"
+pages_build_output_dir = "dist"
