@@ -50,7 +50,7 @@ export const APP_CONFIG = {
   largeImageWarningPixels: 16_000_000, // 16 MP warning threshold for low-RAM devices
   supportedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'] as const,
   supportedExtensions: ['.jpg', '.jpeg', '.png', '.webp'] as const,
-  ortWasmCdnBase: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/',
+  ortWasmCdnBase: '/ort/',
   modelCacheName: 'tiya-ai-models-v1',
   defaultBatchConcurrency: 1, // Safe default for browser memory; scales up to 2 on high-memory WebGPU devices
 } as const;

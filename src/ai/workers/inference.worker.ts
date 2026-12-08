@@ -1,4 +1,4 @@
-import * as ort from 'onnxruntime-web';
+import * as ort from 'onnxruntime-web/wasm';
 import { APP_CONFIG } from '@/config/app.config';
 import { AI_MODELS, type AIModelId } from '@/config/models.config';
 import { loadModelBuffer } from '@/ai/models/modelCache';
@@ -11,6 +11,7 @@ import type { InferenceBackend, ProcessingStage } from '@/types';
 
 ort.env.wasm.wasmPaths = APP_CONFIG.ortWasmCdnBase;
 ort.env.wasm.proxy = false;
+ort.env.wasm.numThreads = 1;
 
 interface WorkerRequest {
   type: 'run';
@@ -53,44 +54,15 @@ interface WorkerErrorMessage {
 }
 
 const sessionCache = new Map<string, ort.InferenceSession>();
-let detectedWebGPU: boolean | null = null;
-
-async function canUseWebGPU(): Promise<boolean> {
-  if (detectedWebGPU !== null) return detectedWebGPU;
-  try {
-    const nav = self.navigator as Navigator & {
-      gpu?: { requestAdapter: () => Promise<unknown | null> };
-    };
-    if (!nav.gpu) {
-      detectedWebGPU = false;
-      return false;
-    }
-    const adapter = await nav.gpu.requestAdapter();
-    detectedWebGPU = Boolean(adapter);
-    return detectedWebGPU;
-  } catch {
-    detectedWebGPU = false;
-    return false;
-  }
-}
 
 async function getOrCreateSession(
   modelId: AIModelId,
   jobId: string
 ): Promise<{ session: ort.InferenceSession; backend: InferenceBackend }> {
   const model = AI_MODELS[modelId];
-  const webgpuAvailable = await canUseWebGPU();
-  const preferredBackend: InferenceBackend = webgpuAvailable ? 'webgpu' : 'wasm';
-  const cacheKey = `${modelId}:${preferredBackend}`;
-
-  const existing = sessionCache.get(cacheKey);
-  if (existing) {
-    return { session: existing, backend: preferredBackend };
-  }
-
   const fallbackKey = `${modelId}:wasm`;
   const existingWasm = sessionCache.get(fallbackKey);
-  if (existingWasm && !webgpuAvailable) {
+  if (existingWasm) {
     return { session: existingWasm, backend: 'wasm' };
   }
 
@@ -106,19 +78,6 @@ async function getOrCreateSession(
     };
     self.postMessage(msg);
   });
-
-  if (preferredBackend === 'webgpu') {
-    try {
-      const session = await ort.InferenceSession.create(modelBuffer, {
-        executionProviders: ['webgpu'],
-        graphOptimizationLevel: 'all',
-      });
-      sessionCache.set(cacheKey, session);
-      return { session, backend: 'webgpu' };
-    } catch {
-      // Fall back cleanly to WASM if WebGPU session creation fails for this model
-    }
-  }
 
   try {
     const wasmSession = await ort.InferenceSession.create(modelBuffer, {
@@ -176,21 +135,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     inputTensor = new ort.Tensor('float32', preprocessed.data, preprocessed.dims);
 
     postStage(jobId, 'detecting-subject', 'Detecting foreground subject...', backend);
-    try {
-      outputMap = await session.run({ [inputName]: inputTensor });
-    } catch (runErr) {
-      if (backend === 'webgpu') {
-        // Automatic fallback to WASM if a WebGPU kernel (e.g., MaxPool ceil_mode) is unsupported
-        detectedWebGPU = false;
-        const wasmResult = await getOrCreateSession(modelId, jobId);
-        session = wasmResult.session;
-        backend = wasmResult.backend;
-        postStage(jobId, 'detecting-subject', 'Retrying with WebAssembly fallback...', backend);
-        outputMap = await session.run({ [inputName]: inputTensor });
-      } else {
-        throw runErr;
-      }
-    }
+    outputMap = await session.run({ [inputName]: inputTensor });
 
     postStage(jobId, 'removing-background', 'Extracting foreground mask...', backend);
     const outputTensor = outputMap[outputName];
